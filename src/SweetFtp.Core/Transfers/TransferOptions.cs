@@ -21,6 +21,13 @@ public sealed record TransferOptions
 
     public int BufferSize { get; init; } = 128 * 1024;
 
+    /// <summary>
+    /// How long to wait for the server to confirm a transfer once all data has been sent (the FTP "226" reply).
+    /// After a long transfer a router may have silently dropped the idle control connection, so the reply never comes.
+    /// When this expires, the file is checked on a fresh connection instead. Null means the site timeout, at least 60 s.
+    /// </summary>
+    public TimeSpan? FinalizeTimeout { get; init; }
+
     /// <summary>Minimum interval between progress notifications per job.</summary>
     public TimeSpan ProgressInterval { get; init; } = TimeSpan.FromMilliseconds(150);
 }

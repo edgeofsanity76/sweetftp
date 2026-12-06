@@ -389,6 +389,7 @@ public sealed class TransferQueue : IAsyncDisposable
     private async Task RunJobAsync(TransferJob job)
     {
         var token = job.Cancellation!.Token;
+        var finalizeRechecked = false;
         try
         {
             for (var attempt = 1; ; attempt++)
@@ -404,6 +405,7 @@ public sealed class TransferQueue : IAsyncDisposable
 
                 IRemoteClient? client = null;
                 var faulted = false;
+                var recheck = false;
                 try
                 {
                     client = await _pool.AcquireAsync(job.Site, token).ConfigureAwait(false);
@@ -419,13 +421,27 @@ public sealed class TransferQueue : IAsyncDisposable
                 catch (Exception ex)
                 {
                     faulted = true;
-                    if (!IsRetryable(ex) || attempt > _options.RetryCount)
+
+                    // All data was sent but the server never confirmed it: check the file on a new connection.
+                    // This is not a failed transfer, so it doesn't use up a retry and runs straight away.
+                    recheck = ex is TransferFinalizeException && !finalizeRechecked;
+                    if (recheck)
+                    {
+                        finalizeRechecked = true;
+                        attempt--;
+                    }
+                    else if (!IsRetryable(ex) || attempt > _options.RetryCount)
                     {
                         Finish(job, TransferStatus.Failed, Describe(ex));
                         return;
                     }
 
-                    RaiseLog(LogEntry.Create(LogLevel.Warning, $"{job.FileName}: {Describe(ex)} — retrying ({attempt}/{_options.RetryCount})", job.Site.Host));
+                    RaiseLog(LogEntry.Create(
+                        LogLevel.Warning,
+                        recheck
+                            ? $"{job.FileName}: {Describe(ex)} — checking the file on a new connection"
+                            : $"{job.FileName}: {Describe(ex)} — retrying ({attempt}/{_options.RetryCount})",
+                        job.Site.Host));
                     Ui(() =>
                     {
                         job.Status = TransferStatus.Queued;
@@ -441,7 +457,10 @@ public sealed class TransferQueue : IAsyncDisposable
                     }
                 }
 
-                await Task.Delay(TimeSpan.FromTicks(_options.RetryDelay.Ticks * attempt), token).ConfigureAwait(false);
+                if (!recheck)
+                {
+                    await Task.Delay(TimeSpan.FromTicks(_options.RetryDelay.Ticks * attempt), token).ConfigureAwait(false);
+                }
             }
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested)
@@ -519,6 +538,7 @@ public sealed class TransferQueue : IAsyncDisposable
 
         var localPath = job.LocalPath;
         long offset = 0;
+        var alreadyComplete = false;
         if (File.Exists(localPath))
         {
             var info = new FileInfo(localPath);
@@ -528,7 +548,14 @@ public sealed class TransferQueue : IAsyncDisposable
                 case ConflictAction.Skip:
                     return (TransferStatus.Skipped, "File exists");
                 case ConflictAction.Resume when info.Length >= total:
-                    return IsAutoResume(job) ? (TransferStatus.Completed, null) : (TransferStatus.Skipped, "Already complete");
+                    if (!IsAutoResume(job))
+                    {
+                        return (TransferStatus.Skipped, "Already complete");
+                    }
+
+                    // An earlier attempt already received everything; just finish off.
+                    alreadyComplete = true;
+                    break;
                 case ConflictAction.Resume:
                     offset = info.Length;
                     break;
@@ -548,13 +575,18 @@ public sealed class TransferQueue : IAsyncDisposable
             Directory.CreateDirectory(parent);
         }
 
-        MarkAutoResume(job);
-        await using (var source = await client.OpenReadAsync(job.RemotePath, offset, token).ConfigureAwait(false))
-        await using (var destination = new FileStream(localPath, FileMode.OpenOrCreate, FileAccess.Write, FileShare.Read, _options.BufferSize, useAsync: true))
+        if (!alreadyComplete)
         {
+            MarkAutoResume(job);
+            await using var destination = new FileStream(localPath, FileMode.OpenOrCreate, FileAccess.Write, FileShare.Read, _options.BufferSize, useAsync: true);
             destination.SetLength(offset);
             destination.Seek(offset, SeekOrigin.Begin);
-            await CopyAsync(source, destination, job, offset, total, DownloadLimiter, token).ConfigureAwait(false);
+            var source = await client.OpenReadAsync(job.RemotePath, offset, token).ConfigureAwait(false);
+            await CopyThenCloseRemoteAsync(source, destination, source, job, offset, total, DownloadLimiter, token).ConfigureAwait(false);
+        }
+        else
+        {
+            SetFinishing(job, total);
         }
 
         if (_options.PreserveTimestamps && (remote.ModifiedUtc ?? job.RemoteModifiedUtc) is { } modified)
@@ -583,6 +615,7 @@ public sealed class TransferQueue : IAsyncDisposable
 
         var remotePath = job.RemotePath;
         long offset = 0;
+        var alreadyComplete = false;
         var existing = await client.GetItemAsync(remotePath, token).ConfigureAwait(false);
         if (existing is not null)
         {
@@ -597,7 +630,14 @@ public sealed class TransferQueue : IAsyncDisposable
                 case ConflictAction.Skip:
                     return (TransferStatus.Skipped, "File exists");
                 case ConflictAction.Resume when existing.Size >= total:
-                    return IsAutoResume(job) ? (TransferStatus.Completed, null) : (TransferStatus.Skipped, "Already complete");
+                    if (!IsAutoResume(job))
+                    {
+                        return (TransferStatus.Skipped, "Already complete");
+                    }
+
+                    // An earlier attempt already sent everything; verify and finish off.
+                    alreadyComplete = true;
+                    break;
                 case ConflictAction.Resume:
                     offset = existing.Size;
                     break;
@@ -615,12 +655,17 @@ public sealed class TransferQueue : IAsyncDisposable
             await EnsureRemoteDirectoryAsync(client, RemotePath.GetParent(remotePath), token).ConfigureAwait(false);
         }
 
-        MarkAutoResume(job);
-        await using (var source = new FileStream(local.FullName, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, _options.BufferSize, useAsync: true))
+        if (!alreadyComplete)
         {
+            MarkAutoResume(job);
+            await using var source = new FileStream(local.FullName, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, _options.BufferSize, useAsync: true);
             source.Seek(offset, SeekOrigin.Begin);
-            await using var destination = await client.OpenWriteAsync(remotePath, append: offset > 0, token).ConfigureAwait(false);
-            await CopyAsync(source, destination, job, offset, total, UploadLimiter, token).ConfigureAwait(false);
+            var destination = await client.OpenWriteAsync(remotePath, append: offset > 0, token).ConfigureAwait(false);
+            await CopyThenCloseRemoteAsync(source, destination, destination, job, offset, total, UploadLimiter, token).ConfigureAwait(false);
+        }
+        else
+        {
+            SetFinishing(job, total);
         }
 
         if (_options.VerifyUploadSize)
@@ -656,6 +701,72 @@ public sealed class TransferQueue : IAsyncDisposable
 
         return (TransferStatus.Completed, null);
     }
+
+    /// <summary>
+    /// Copies the data, then closes the remote stream. Closing an FTP data stream waits for the server's
+    /// "transfer complete" reply, which can be lost after a long transfer, so that wait is bounded.
+    /// </summary>
+    private async Task CopyThenCloseRemoteAsync(Stream source, Stream destination, Stream remote, TransferJob job, long offset, long total, BandwidthLimiter limiter, CancellationToken token)
+    {
+        try
+        {
+            await CopyAsync(source, destination, job, offset, total, limiter, token).ConfigureAwait(false);
+        }
+        catch
+        {
+            await CloseQuietlyAsync(remote).ConfigureAwait(false);
+            throw;
+        }
+
+        SetFinishing(job, total);
+        var timeout = _options.FinalizeTimeout ?? TimeSpan.FromSeconds(Math.Max(60, job.Site.TimeoutSeconds));
+
+        // Some streams close synchronously even from DisposeAsync, so run it on the pool to keep the timeout effective.
+        var close = Task.Run(async () => await remote.DisposeAsync().ConfigureAwait(false), CancellationToken.None);
+        try
+        {
+            await close.WaitAsync(timeout, token).ConfigureAwait(false);
+        }
+        catch (TimeoutException)
+        {
+            Observe(close);
+            throw new TransferFinalizeException($"The server did not confirm the end of the transfer within {timeout.TotalSeconds:0} s.");
+        }
+        catch (OperationCanceledException)
+        {
+            Observe(close);
+            throw;
+        }
+        catch (Exception ex)
+        {
+            throw new TransferFinalizeException($"The server did not confirm the end of the transfer ({Describe(ex)}).", ex);
+        }
+    }
+
+    private static async Task CloseQuietlyAsync(Stream stream)
+    {
+        var close = Task.Run(async () => await stream.DisposeAsync().ConfigureAwait(false), CancellationToken.None);
+        try
+        {
+            await close.WaitAsync(TimeSpan.FromSeconds(10)).ConfigureAwait(false);
+        }
+        catch (Exception)
+        {
+            // The transfer already failed; that error is the one to report.
+            Observe(close);
+        }
+    }
+
+    private static void Observe(Task task) =>
+        _ = task.ContinueWith(static t => _ = t.Exception, CancellationToken.None, TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+
+    private void SetFinishing(TransferJob job, long total) => Ui(() =>
+    {
+        job.Status = TransferStatus.Finishing;
+        job.TransferredBytes = Math.Max(job.TransferredBytes, total);
+        job.BytesPerSecond = 0;
+        job.Remaining = null;
+    });
 
     private async Task CopyAsync(Stream source, Stream destination, TransferJob job, long offset, long total, BandwidthLimiter limiter, CancellationToken token)
     {

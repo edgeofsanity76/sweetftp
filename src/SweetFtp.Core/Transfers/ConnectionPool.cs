@@ -84,13 +84,17 @@ public sealed class ConnectionPool(IRemoteClientFactory factory) : IAsyncDisposa
     private async Task SafeDisposeAsync(IRemoteClient client)
     {
         client.Log -= OnClientLog;
+
+        // A broken connection can block while saying goodbye (e.g. QUIT on a dead control socket), so don't wait forever.
+        var dispose = Task.Run(async () => await client.DisposeAsync().ConfigureAwait(false));
         try
         {
-            await client.DisposeAsync().ConfigureAwait(false);
+            await dispose.WaitAsync(TimeSpan.FromSeconds(10)).ConfigureAwait(false);
         }
         catch (Exception)
         {
             // Ignore errors while tearing down a broken connection.
+            _ = dispose.ContinueWith(static t => _ = t.Exception, TaskScheduler.Default);
         }
     }
 

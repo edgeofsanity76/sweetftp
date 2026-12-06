@@ -77,6 +77,63 @@ public class TransferQueueTests
     }
 
     [Fact]
+    public async Task Upload_ServerNeverConfirmsEnd_VerifiesOnNewConnectionAndCompletes()
+    {
+        using var temp = new TempDirectory();
+        var content = TestData.Bytes(300_000);
+        var local = temp.WriteFile("big.bin", content);
+        var stamp = new DateTime(2022, 1, 2, 3, 4, 5, DateTimeKind.Utc);
+        File.SetLastWriteTimeUtc(local, stamp);
+        var server = new FakeServer { HangOnCloseCount = 1 };
+        try
+        {
+            // RetryCount 0: the re-check must not count as a retry.
+            await using var queue = CreateQueue(server, new TransferOptions { RetryCount = 0, FinalizeTimeout = TimeSpan.FromMilliseconds(200) });
+            var sawFinishing = false;
+            var job = new TransferJob(Site, TransferDirection.Upload, local, "/big.bin", content.Length);
+            job.PropertyChanged += (_, e) => sawFinishing |= e.PropertyName == nameof(TransferJob.Status) && job.Status == TransferStatus.Finishing;
+            queue.Enqueue(job);
+            await RunAsync(queue);
+
+            Assert.Equal(TransferStatus.Completed, job.Status);
+            Assert.True(sawFinishing);
+            Assert.Equal(content, server.Files["/big.bin"]);
+            Assert.Equal(stamp, server.Modified["/big.bin"]);
+            Assert.Equal(2, server.ConnectCount);
+        }
+        finally
+        {
+            server.HungCloseRelease.Set();
+        }
+    }
+
+    [Fact]
+    public async Task Download_ServerNeverConfirmsEnd_CompletesWithoutRetransfer()
+    {
+        using var temp = new TempDirectory();
+        var content = TestData.Bytes(200_000);
+        var stamp = new DateTime(2021, 3, 4, 5, 6, 7, DateTimeKind.Utc);
+        var server = new FakeServer { HangOnCloseCount = 1 };
+        server.AddFile("/big.dat", content, stamp);
+        try
+        {
+            await using var queue = CreateQueue(server, new TransferOptions { RetryCount = 0, FinalizeTimeout = TimeSpan.FromMilliseconds(200) });
+            var localPath = temp.Combine("big.dat");
+            var job = new TransferJob(Site, TransferDirection.Download, localPath, "/big.dat", content.Length);
+            queue.Enqueue(job);
+            await RunAsync(queue);
+
+            Assert.Equal(TransferStatus.Completed, job.Status);
+            Assert.Equal(content, await File.ReadAllBytesAsync(localPath, TestContext.Current.CancellationToken));
+            Assert.Equal(stamp, File.GetLastWriteTimeUtc(localPath));
+        }
+        finally
+        {
+            server.HungCloseRelease.Set();
+        }
+    }
+
+    [Fact]
     public async Task Download_MissingRemoteFile_FailsWithoutRetry()
     {
         using var temp = new TempDirectory();

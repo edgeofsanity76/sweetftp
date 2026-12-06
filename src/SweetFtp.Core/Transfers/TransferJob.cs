@@ -15,6 +15,9 @@ public enum TransferStatus
     Queued,
     Connecting,
     Transferring,
+
+    /// <summary>All data has been sent; waiting for the server to confirm, then verifying and applying timestamps.</summary>
+    Finishing,
     Completed,
     Failed,
     Cancelled,
@@ -128,7 +131,7 @@ public sealed partial class TransferJob : ObservableObject
 
     public bool IsFinished => Status is TransferStatus.Completed or TransferStatus.Failed or TransferStatus.Cancelled or TransferStatus.Skipped;
 
-    public bool IsActive => Status is TransferStatus.Connecting or TransferStatus.Transferring;
+    public bool IsActive => Status is TransferStatus.Connecting or TransferStatus.Transferring or TransferStatus.Finishing;
 
     public string SizeText => TotalBytes > 0 ? $"{SizeFormatter.Format(TransferredBytes)} / {SizeFormatter.Format(TotalBytes)}" : SizeFormatter.Format(TransferredBytes);
 

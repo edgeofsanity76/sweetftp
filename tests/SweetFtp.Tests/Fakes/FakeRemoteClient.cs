@@ -22,6 +22,15 @@ public sealed class FakeServer
     /// <summary>Number of upcoming stream reads/writes that throw an IOException mid-transfer.</summary>
     public int FailNextTransfers;
 
+    /// <summary>
+    /// Number of upcoming streams whose close never completes after the data has been delivered, like an FTP
+    /// server whose "226 Transfer complete" reply is lost because the idle control connection was dropped.
+    /// </summary>
+    public int HangOnCloseCount;
+
+    /// <summary>Releases streams stuck in close (tests set this when they finish).</summary>
+    public ManualResetEventSlim HungCloseRelease { get; } = new(false);
+
     public int ConnectCount;
 
     public int ConcurrentStreams;
@@ -56,17 +65,21 @@ public sealed class FakeServer
 
     internal void StreamClosed() => Interlocked.Decrement(ref ConcurrentStreams);
 
-    internal bool ShouldFail()
+    internal bool ShouldFail() => TakeOne(ref FailNextTransfers);
+
+    internal bool ShouldHangOnClose() => TakeOne(ref HangOnCloseCount);
+
+    private static bool TakeOne(ref int counter)
     {
         while (true)
         {
-            var current = FailNextTransfers;
+            var current = counter;
             if (current <= 0)
             {
                 return false;
             }
 
-            if (Interlocked.CompareExchange(ref FailNextTransfers, current - 1, current) == current)
+            if (Interlocked.CompareExchange(ref counter, current - 1, current) == current)
             {
                 return true;
             }
@@ -248,6 +261,7 @@ public sealed class FakeRemoteClient(SiteProfile site, FakeServer server) : IRem
         private readonly MemoryStream _inner;
         private readonly Action<byte[]>? _commit;
         private readonly bool _failMidway;
+        private readonly bool _hangOnClose;
         private bool _closed;
 
         public FakeStream(FakeServer server, byte[]? readContent, Action<byte[]>? commit)
@@ -256,6 +270,7 @@ public sealed class FakeRemoteClient(SiteProfile site, FakeServer server) : IRem
             _commit = commit;
             _inner = readContent is null ? new MemoryStream() : new MemoryStream(readContent, writable: false);
             _failMidway = server.ShouldFail();
+            _hangOnClose = server.ShouldHangOnClose();
         }
 
         public override bool CanRead => _commit is null;
@@ -309,6 +324,10 @@ public sealed class FakeRemoteClient(SiteProfile site, FakeServer server) : IRem
                 _closed = true;
                 _commit?.Invoke(_inner.ToArray());
                 _server.StreamClosed();
+                if (_hangOnClose)
+                {
+                    _server.HungCloseRelease.Wait(TimeSpan.FromSeconds(30));
+                }
             }
 
             base.Dispose(disposing);
