@@ -1,0 +1,208 @@
+<?xml version="1.0" encoding="utf-8"?>
+<UserControl
+    x:Class="SweetFtp.App.Views.FilePaneView"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:vm="using:SweetFtp.App.ViewModels"
+    xmlns:conv="using:SweetFtp.App.Converters">
+
+    <UserControl.Resources>
+        <!-- Column widths shared by the header and the rows -->
+        <GridLength x:Key="ColCompare">4</GridLength>
+        <GridLength x:Key="ColSize">90</GridLength>
+        <GridLength x:Key="ColType">96</GridLength>
+        <GridLength x:Key="ColModified">128</GridLength>
+        <GridLength x:Key="ColPerms">92</GridLength>
+    </UserControl.Resources>
+
+    <Grid
+        Background="{ThemeResource LayerFillColorDefaultBrush}"
+        BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+        BorderThickness="1"
+        CornerRadius="8">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <!-- Title + filter -->
+        <Grid Padding="12,8,8,4" ColumnSpacing="8">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <FontIcon x:Name="TitleIcon" FontSize="16" Glyph="&#xE7F8;" Foreground="{StaticResource SweetAccentBrush}" />
+            <TextBlock
+                x:Name="TitleText"
+                Grid.Column="1"
+                VerticalAlignment="Center"
+                Style="{StaticResource BodyStrongTextBlockStyle}"
+                Text="{x:Bind ViewModel.Title, Mode=OneWay}"
+                TextTrimming="CharacterEllipsis" />
+            <ToggleButton
+                Grid.Column="2"
+                Padding="6,4"
+                IsChecked="{x:Bind ViewModel.ShowHidden, Mode=TwoWay}"
+                ToolTipService.ToolTip="Show hidden files">
+                <FontIcon FontSize="14" Glyph="&#xE7B3;" />
+            </ToggleButton>
+            <TextBox
+                x:Name="FilterBox"
+                Grid.Column="3"
+                Width="160"
+                PlaceholderText="Filter (e.g. *.php)"
+                Text="{x:Bind ViewModel.Filter, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+        </Grid>
+
+        <!-- Navigation -->
+        <Grid Grid.Row="1" Padding="8,0,8,6" ColumnSpacing="2">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <Button Click="Back_Click" IsEnabled="{x:Bind ViewModel.CanGoBack, Mode=OneWay}" Style="{StaticResource PaneHeaderButtonStyle}" ToolTipService.ToolTip="Back (Alt+Left)">
+                <FontIcon FontSize="14" Glyph="&#xE72B;" />
+            </Button>
+            <Button Grid.Column="1" Click="Forward_Click" IsEnabled="{x:Bind ViewModel.CanGoForward, Mode=OneWay}" Style="{StaticResource PaneHeaderButtonStyle}" ToolTipService.ToolTip="Forward (Alt+Right)">
+                <FontIcon FontSize="14" Glyph="&#xE72A;" />
+            </Button>
+            <Button Grid.Column="2" Click="Up_Click" Style="{StaticResource PaneHeaderButtonStyle}" ToolTipService.ToolTip="Parent folder (Backspace)">
+                <FontIcon FontSize="14" Glyph="&#xE74A;" />
+            </Button>
+            <Button Grid.Column="3" Click="Refresh_Click" Style="{StaticResource PaneHeaderButtonStyle}" ToolTipService.ToolTip="Refresh (F5)">
+                <FontIcon FontSize="14" Glyph="&#xE72C;" />
+            </Button>
+            <TextBox
+                x:Name="PathBox"
+                Grid.Column="4"
+                Margin="4,0"
+                FontFamily="Consolas"
+                KeyDown="PathBox_KeyDown"
+                PlaceholderText="Path"
+                Text="{x:Bind ViewModel.PathText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+            <Button Grid.Column="5" Click="NewFolder_Click" Style="{StaticResource PaneHeaderButtonStyle}" ToolTipService.ToolTip="New folder (F7)">
+                <FontIcon FontSize="14" Glyph="&#xE8F4;" />
+            </Button>
+        </Grid>
+
+        <ProgressBar
+            Grid.Row="2"
+            Margin="8,0"
+            IsIndeterminate="True"
+            Visibility="{x:Bind conv:Bind.VisibleIf(ViewModel.IsBusy), Mode=OneWay}" />
+
+        <!-- Column headers -->
+        <Grid Grid.Row="3" Padding="16,0,8,2" BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}" BorderThickness="0,0,0,1">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="{StaticResource ColCompare}" />
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="{StaticResource ColSize}" />
+                <ColumnDefinition Width="{StaticResource ColType}" />
+                <ColumnDefinition Width="{StaticResource ColModified}" />
+                <ColumnDefinition Width="{StaticResource ColPerms}" />
+            </Grid.ColumnDefinitions>
+            <Button Grid.Column="1" Click="SortName_Click" Content="{x:Bind conv:Bind.SortLabel('Name', ViewModel.SortColumn, ViewModel.SortDescending), Mode=OneWay}" Style="{StaticResource ColumnHeaderButtonStyle}" />
+            <Button Grid.Column="2" Click="SortSize_Click" Content="{x:Bind conv:Bind.SortLabel('Size', ViewModel.SortColumn, ViewModel.SortDescending), Mode=OneWay}" Style="{StaticResource ColumnHeaderButtonStyle}" />
+            <Button Grid.Column="3" Click="SortType_Click" Content="{x:Bind conv:Bind.SortLabel('Type', ViewModel.SortColumn, ViewModel.SortDescending), Mode=OneWay}" Style="{StaticResource ColumnHeaderButtonStyle}" />
+            <Button Grid.Column="4" Click="SortModified_Click" Content="{x:Bind conv:Bind.SortLabel('Modified', ViewModel.SortColumn, ViewModel.SortDescending), Mode=OneWay}" Style="{StaticResource ColumnHeaderButtonStyle}" />
+            <Button Grid.Column="5" Click="SortPermissions_Click" Content="{x:Bind conv:Bind.SortLabel('Permissions', ViewModel.SortColumn, ViewModel.SortDescending), Mode=OneWay}" Style="{StaticResource ColumnHeaderButtonStyle}" />
+        </Grid>
+
+        <!-- File list -->
+        <Grid Grid.Row="4">
+            <ListView
+                x:Name="List"
+                AllowDrop="True"
+                CanDragItems="True"
+                DoubleTapped="List_DoubleTapped"
+                DragItemsCompleted="List_DragItemsCompleted"
+                DragItemsStarting="List_DragItemsStarting"
+                DragLeave="List_DragLeave"
+                DragOver="List_DragOver"
+                Drop="List_Drop"
+                IsMultiSelectCheckBoxEnabled="False"
+                ItemsSource="{x:Bind ViewModel.Items, Mode=OneWay}"
+                KeyDown="List_KeyDown"
+                RightTapped="List_RightTapped"
+                SelectionMode="Extended">
+                <ListView.ItemContainerStyle>
+                    <Style TargetType="ListViewItem" BasedOn="{StaticResource DefaultListViewItemStyle}">
+                        <Setter Property="MinHeight" Value="30" />
+                        <Setter Property="Padding" Value="4,0,8,0" />
+                        <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                    </Style>
+                </ListView.ItemContainerStyle>
+                <ListView.ItemTemplate>
+                    <DataTemplate x:DataType="vm:FileEntry">
+                        <Grid Opacity="{x:Bind RowOpacity}" Background="Transparent" ToolTipService.ToolTip="{x:Bind CompareTooltip, Mode=OneWay}">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="4" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="90" />
+                                <ColumnDefinition Width="96" />
+                                <ColumnDefinition Width="128" />
+                                <ColumnDefinition Width="92" />
+                            </Grid.ColumnDefinitions>
+                            <Rectangle Margin="0,4" Fill="{x:Bind CompareBrush, Mode=OneWay}" RadiusX="2" RadiusY="2" />
+                            <StackPanel Grid.Column="1" Margin="8,0,0,0" Orientation="Horizontal" Spacing="8">
+                                <FontIcon FontSize="16" Foreground="{x:Bind GlyphBrush}" Glyph="{x:Bind Glyph}" />
+                                <TextBlock VerticalAlignment="Center" Text="{x:Bind Name}" TextTrimming="CharacterEllipsis" />
+                            </StackPanel>
+                            <TextBlock Grid.Column="2" Padding="6,0" VerticalAlignment="Center" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="{x:Bind SizeText}" TextTrimming="CharacterEllipsis" />
+                            <TextBlock Grid.Column="3" Padding="6,0" VerticalAlignment="Center" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="{x:Bind TypeText}" TextTrimming="CharacterEllipsis" />
+                            <TextBlock Grid.Column="4" Padding="6,0" VerticalAlignment="Center" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="{x:Bind ModifiedText}" />
+                            <TextBlock Grid.Column="5" Padding="6,0" VerticalAlignment="Center" FontFamily="Consolas" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="{x:Bind PermissionsText}" TextTrimming="CharacterEllipsis" />
+                        </Grid>
+                    </DataTemplate>
+                </ListView.ItemTemplate>
+            </ListView>
+
+            <!-- Shown when the remote pane is not connected -->
+            <StackPanel
+                x:Name="EmptyState"
+                HorizontalAlignment="Center"
+                VerticalAlignment="Center"
+                IsHitTestVisible="False"
+                Spacing="8"
+                Visibility="Collapsed">
+                <FontIcon FontSize="40" Foreground="{ThemeResource TextFillColorTertiaryBrush}" Glyph="&#xE968;" />
+                <TextBlock x:Name="EmptyText" HorizontalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextAlignment="Center" TextWrapping="Wrap" />
+            </StackPanel>
+
+            <!-- Drop highlight -->
+            <Border
+                x:Name="DropHighlight"
+                Margin="4"
+                BorderBrush="{StaticResource SweetAccentBrush}"
+                BorderThickness="2"
+                CornerRadius="6"
+                IsHitTestVisible="False"
+                Visibility="Collapsed" />
+        </Grid>
+
+        <!-- Status / error -->
+        <Grid Grid.Row="5" Padding="12,4" BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}" BorderThickness="0,1,0,0">
+            <TextBlock
+                FontSize="12"
+                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                Text="{x:Bind ViewModel.StatusText, Mode=OneWay}"
+                Visibility="{x:Bind conv:Bind.CollapsedIfText(ViewModel.Error), Mode=OneWay}" />
+            <TextBlock
+                FontSize="12"
+                Foreground="#E53935"
+                Text="{x:Bind ViewModel.Error, Mode=OneWay}"
+                TextTrimming="CharacterEllipsis"
+                Visibility="{x:Bind conv:Bind.VisibleIfText(ViewModel.Error), Mode=OneWay}" />
+        </Grid>
+    </Grid>
+</UserControl>

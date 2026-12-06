@@ -1,0 +1,203 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ContentDialog
+    x:Class="SweetFtp.App.Views.SiteManagerDialog"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:models="using:SweetFtp.Core.Models"
+    Title="Site Manager"
+    CloseButtonText="Close"
+    DefaultButton="Primary"
+    PrimaryButtonClick="OnConnectClick"
+    PrimaryButtonText="Connect"
+    SecondaryButtonClick="OnSaveClick"
+    SecondaryButtonText="Save">
+
+    <Grid Width="940" Height="560" ColumnSpacing="20">
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="280" />
+            <ColumnDefinition Width="*" />
+        </Grid.ColumnDefinitions>
+
+        <!-- Site list -->
+        <Grid RowSpacing="8">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="*" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+            </Grid.RowDefinitions>
+            <TextBox x:Name="SearchBox" PlaceholderText="Search sites" TextChanged="SearchBox_TextChanged" />
+            <ListView
+                x:Name="SitesList"
+                Grid.Row="1"
+                Background="{ThemeResource LayerFillColorDefaultBrush}"
+                BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                BorderThickness="1"
+                CornerRadius="6"
+                DoubleTapped="SitesList_DoubleTapped"
+                SelectionChanged="SitesList_SelectionChanged"
+                SelectionMode="Single">
+                <ListView.ItemTemplate>
+                    <DataTemplate x:DataType="models:SiteProfile">
+                        <Grid Padding="0,6" ColumnSpacing="10">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <FontIcon FontSize="16" Foreground="{StaticResource SweetAccentBrush}" Glyph="&#xE774;" />
+                            <StackPanel Grid.Column="1">
+                                <TextBlock Text="{x:Bind Name}" TextTrimming="CharacterEllipsis" />
+                                <TextBlock FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="{x:Bind DisplayUrl}" TextTrimming="CharacterEllipsis" />
+                                <TextBlock FontSize="11" Foreground="{ThemeResource TextFillColorTertiaryBrush}" Text="{x:Bind Folder}" TextTrimming="CharacterEllipsis" />
+                            </StackPanel>
+                        </Grid>
+                    </DataTemplate>
+                </ListView.ItemTemplate>
+            </ListView>
+            <StackPanel Grid.Row="2" Orientation="Horizontal" Spacing="6">
+                <Button Click="New_Click" ToolTipService.ToolTip="New site">
+                    <StackPanel Orientation="Horizontal" Spacing="6">
+                        <FontIcon FontSize="14" Glyph="&#xE710;" />
+                        <TextBlock Text="New" />
+                    </StackPanel>
+                </Button>
+                <Button Click="Duplicate_Click" ToolTipService.ToolTip="Duplicate">
+                    <FontIcon FontSize="14" Glyph="&#xE8C8;" />
+                </Button>
+                <Button Click="Delete_Click" ToolTipService.ToolTip="Delete">
+                    <FontIcon FontSize="14" Glyph="&#xE74D;" />
+                </Button>
+            </StackPanel>
+            <Button Grid.Row="3" HorizontalAlignment="Stretch" Click="Import_Click">
+                <StackPanel Orientation="Horizontal" Spacing="6">
+                    <FontIcon FontSize="14" Glyph="&#xE8B5;" />
+                    <TextBlock Text="Import from FileZilla..." />
+                </StackPanel>
+            </Button>
+        </Grid>
+
+        <!-- Editor -->
+        <Grid x:Name="Editor" Grid.Column="1">
+            <Pivot>
+                <PivotItem Header="General">
+                    <ScrollViewer Padding="0,0,12,0">
+                        <StackPanel Padding="0,8" Spacing="12">
+                            <Grid ColumnSpacing="12">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <TextBox x:Name="NameBox" Header="Name" />
+                                <AutoSuggestBox x:Name="FolderBox" Grid.Column="1" Header="Folder (optional)" PlaceholderText="e.g. Clients/Acme" TextChanged="FolderBox_TextChanged" />
+                            </Grid>
+                            <ComboBox x:Name="ProtocolBox" Width="320" Header="Protocol" SelectionChanged="ProtocolBox_SelectionChanged">
+                                <x:String>FTP over TLS — explicit (FTPES)</x:String>
+                                <x:String>FTP over TLS — implicit (FTPS)</x:String>
+                                <x:String>SFTP — SSH File Transfer Protocol</x:String>
+                                <x:String>FTP — plain, unencrypted</x:String>
+                            </ComboBox>
+                            <Grid ColumnSpacing="12">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="140" />
+                                </Grid.ColumnDefinitions>
+                                <TextBox x:Name="HostBox" Header="Host" PlaceholderText="ftp.example.com" />
+                                <NumberBox x:Name="PortBox" Grid.Column="1" Header="Port" Maximum="65535" Minimum="0" PlaceholderText="default" SpinButtonPlacementMode="Compact" />
+                            </Grid>
+                            <ComboBox x:Name="LogonBox" Width="320" Header="Logon type" SelectionChanged="LogonBox_SelectionChanged">
+                                <x:String>Normal (save password)</x:String>
+                                <x:String>Anonymous</x:String>
+                                <x:String>Ask for password</x:String>
+                                <x:String>Key file (SFTP)</x:String>
+                            </ComboBox>
+                            <Grid ColumnSpacing="12">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <TextBox x:Name="UserBox" Header="User" />
+                                <PasswordBox x:Name="PasswordBox" Grid.Column="1" Header="Password" PasswordRevealMode="Peek" />
+                            </Grid>
+                            <StackPanel x:Name="KeyPanel" Spacing="12">
+                                <Grid ColumnSpacing="8">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBox x:Name="KeyFileBox" Header="Private key file (OpenSSH or PuTTY .ppk)" />
+                                    <Button Grid.Column="1" VerticalAlignment="Bottom" Click="BrowseKey_Click" Content="Browse..." />
+                                </Grid>
+                                <PasswordBox x:Name="PassphraseBox" Header="Key passphrase (if any)" PasswordRevealMode="Peek" />
+                            </StackPanel>
+                            <ToggleSwitch x:Name="FavoriteSwitch" Header="Show in the quick sites menu" />
+                            <TextBlock FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="Passwords are encrypted with Windows Data Protection and can only be read by your Windows account on this PC." TextWrapping="Wrap" />
+                        </StackPanel>
+                    </ScrollViewer>
+                </PivotItem>
+
+                <PivotItem Header="Advanced">
+                    <ScrollViewer Padding="0,0,12,0">
+                        <StackPanel Padding="0,8" Spacing="12">
+                            <ComboBox x:Name="DataModeBox" Width="320" Header="Transfer mode (FTP)">
+                                <x:String>Passive (recommended)</x:String>
+                                <x:String>Active</x:String>
+                            </ComboBox>
+                            <ComboBox x:Name="EncodingBox" Width="320" Header="File name encoding" IsEditable="True">
+                                <x:String>UTF-8</x:String>
+                                <x:String>ISO-8859-1</x:String>
+                                <x:String>Windows-1252</x:String>
+                                <x:String>Windows-1251</x:String>
+                                <x:String>Shift_JIS</x:String>
+                                <x:String>GB2312</x:String>
+                                <x:String>Big5</x:String>
+                            </ComboBox>
+                            <TextBox x:Name="RemoteDirBox" Header="Default remote folder" PlaceholderText="/public_html" />
+                            <Grid ColumnSpacing="8">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <TextBox x:Name="LocalDirBox" Header="Default local folder" />
+                                <Button Grid.Column="1" VerticalAlignment="Bottom" Click="BrowseLocal_Click" Content="Browse..." />
+                            </Grid>
+                            <Grid ColumnSpacing="12">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <NumberBox x:Name="TimeoutBox" Header="Timeout (seconds)" Maximum="600" Minimum="5" SpinButtonPlacementMode="Compact" />
+                                <NumberBox x:Name="MaxConnBox" Grid.Column="1" Header="Max connections (0 = default)" Maximum="32" Minimum="0" SpinButtonPlacementMode="Compact" />
+                            </Grid>
+                            <CheckBox x:Name="SyncBrowseBox" Content="Use synchronized browsing" />
+                            <CheckBox x:Name="IgnoreCertBox" Content="Accept any TLS certificate without asking (not recommended)" />
+                        </StackPanel>
+                    </ScrollViewer>
+                </PivotItem>
+
+                <PivotItem Header="Notes">
+                    <TextBox
+                        x:Name="NotesBox"
+                        Margin="0,8"
+                        AcceptsReturn="True"
+                        PlaceholderText="Anything you want to remember about this site"
+                        TextWrapping="Wrap" />
+                </PivotItem>
+            </Pivot>
+
+            <TextBlock
+                x:Name="EmptyText"
+                HorizontalAlignment="Center"
+                VerticalAlignment="Center"
+                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                Text="Click New to add your first site."
+                Visibility="Collapsed" />
+        </Grid>
+
+        <InfoBar
+            x:Name="ValidationBar"
+            Grid.ColumnSpan="2"
+            VerticalAlignment="Bottom"
+            IsClosable="True"
+            Severity="Warning" />
+    </Grid>
+</ContentDialog>

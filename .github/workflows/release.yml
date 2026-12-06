@@ -1,0 +1,150 @@
+name: Release
+
+# Push a tag like v1.2.3 to publish a release, or run manually with a version.
+on:
+  push:
+    tags: ['v*.*.*']
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Version to release (e.g. 1.2.3). A tag v<version> is created.'
+        required: true
+      prerelease:
+        description: 'Mark as pre-release'
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+env:
+  DOTNET_NOLOGO: true
+  DOTNET_CLI_TELEMETRY_OPTOUT: true
+
+jobs:
+  version:
+    name: Determine version
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+      tag: ${{ steps.v.outputs.tag }}
+      prerelease: ${{ steps.v.outputs.prerelease }}
+    steps:
+      - id: v
+        shell: bash
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            VERSION="${{ inputs.version }}"
+            PRERELEASE="${{ inputs.prerelease }}"
+          else
+            VERSION="${GITHUB_REF_NAME#v}"
+            # Versions like 1.2.3-beta.1 are pre-releases.
+            if [[ "$VERSION" == *-* ]]; then PRERELEASE=true; else PRERELEASE=false; fi
+          fi
+          if ! [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
+            echo "::error::'$VERSION' is not a valid semantic version"; exit 1
+          fi
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "tag=v$VERSION" >> "$GITHUB_OUTPUT"
+          echo "prerelease=$PRERELEASE" >> "$GITHUB_OUTPUT"
+
+  test:
+    name: Test
+    needs: version
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+      - name: Run tests
+        run: dotnet test --project tests/SweetFtp.Tests/SweetFtp.Tests.csproj -c Release --no-progress
+
+  publish:
+    name: Publish (${{ matrix.rid }})
+    needs: [version, test]
+    runs-on: windows-latest
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - platform: x64
+            rid: win-x64
+          - platform: x86
+            rid: win-x86
+          - platform: ARM64
+            rid: win-arm64
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+
+      - name: Publish self-contained app
+        shell: pwsh
+        run: |
+          $v = "${{ needs.version.outputs.version }}"
+          $numeric = ($v -split '-')[0]
+          dotnet publish src/SweetFtp.App/SweetFtp.App.csproj `
+            -c Release `
+            -r ${{ matrix.rid }} `
+            -p:Platform=${{ matrix.platform }} `
+            -p:Version=$v `
+            -p:AssemblyVersion=$numeric.0 `
+            -p:FileVersion=$numeric.0 `
+            -o publish/SweetFTP
+
+      - name: Create zip
+        shell: pwsh
+        run: |
+          $name = "SweetFTP-${{ needs.version.outputs.version }}-${{ matrix.rid }}.zip"
+          Compress-Archive -Path publish/SweetFTP -DestinationPath $name -CompressionLevel Optimal
+          $hash = (Get-FileHash $name -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$hash  $name" | Out-File "$name.sha256" -Encoding ascii -NoNewline
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-${{ matrix.rid }}
+          path: |
+            SweetFTP-*.zip
+            SweetFTP-*.zip.sha256
+          retention-days: 7
+
+  release:
+    name: Create GitHub release
+    needs: [version, publish]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: release-*
+          merge-multiple: true
+          path: dist
+
+      - name: Create release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ needs.version.outputs.tag }}
+          target_commitish: ${{ github.sha }}
+          name: SweetFTP ${{ needs.version.outputs.version }}
+          prerelease: ${{ needs.version.outputs.prerelease == 'true' }}
+          generate_release_notes: true
+          fail_on_unmatched_files: true
+          body: |
+            ## Download
+
+            | Windows | File |
+            |---|---|
+            | 64-bit (most PCs) | `SweetFTP-${{ needs.version.outputs.version }}-win-x64.zip` |
+            | ARM64 (Surface Pro X, Snapdragon) | `SweetFTP-${{ needs.version.outputs.version }}-win-arm64.zip` |
+            | 32-bit | `SweetFTP-${{ needs.version.outputs.version }}-win-x86.zip` |
+
+            Unzip anywhere and run `SweetFTP.exe`. No installer or runtime needed (Windows 10 1809 or later).
+            SHA-256 checksums are attached as `.sha256` files.
+          files: |
+            dist/SweetFTP-*.zip
+            dist/SweetFTP-*.zip.sha256
