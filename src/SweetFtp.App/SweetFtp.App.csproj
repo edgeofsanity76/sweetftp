@@ -24,6 +24,16 @@
     <NoWarn>$(NoWarn);MVVMTK0045;CsWinRT1028;CsWinRT1030</NoWarn>
   </PropertyGroup>
 
+  <!--
+    Workaround for a WinUI 1.8 XAML compiler bug: under Visual Studio's MSBuild its GetVCInstallPath target
+    enumerates $(VsInstallRoot)\VC\Tools\MSVC and crashes (MSB4018) when the C++ workload isn't installed.
+    The vcmeta.dll it looks for is only used by C++ XAML projects, so point it at a dummy path to skip the lookup.
+  -->
+  <PropertyGroup Condition="'$(VCInstallPath32)' == '' and '$(VCInstallPath64)' == '' and '$(VCToolsInstallDir)' == '' and '$(VsInstallRoot)' != '' and !Exists('$(VsInstallRoot)\VC\Tools\MSVC')">
+    <VCInstallPath32>$(MSBuildProjectDirectory)\vcmeta-not-required</VCInstallPath32>
+    <VCInstallPath64>$(MSBuildProjectDirectory)\vcmeta-not-required</VCInstallPath64>
+  </PropertyGroup>
+
   <PropertyGroup Condition="'$(Configuration)' == 'Release'">
     <PublishReadyToRun>true</PublishReadyToRun>
   </PropertyGroup>
