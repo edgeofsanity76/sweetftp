@@ -22,8 +22,18 @@ public sealed class FtpRemoteClient : IRemoteClient
         Site = site;
         _verifier = verifier;
 
+        var config = CreateConfig(site);
+
+        _client = new AsyncFtpClient(site.Host, site.EffectiveUsername, site.EffectivePassword ?? string.Empty, site.EffectivePort, config);
+        _client.Encoding = ResolveEncoding(site.Encoding);
+        _client.LegacyLogger = OnFluentLog;
+        _client.ValidateCertificate += OnValidateCertificate;
+    }
+
+    internal static FtpConfig CreateConfig(SiteProfile site)
+    {
         var timeoutMs = Math.Clamp(site.TimeoutSeconds, 5, 600) * 1000;
-        var config = new FtpConfig
+        return new FtpConfig
         {
             EncryptionMode = site.Protocol switch
             {
@@ -40,12 +50,17 @@ public sealed class FtpRemoteClient : IRemoteClient
             DataConnectionReadTimeout = timeoutMs,
             SocketKeepAlive = true,
             RetryAttempts = 1,
-        };
 
-        _client = new AsyncFtpClient(site.Host, site.EffectiveUsername, site.EffectivePassword ?? string.Empty, site.EffectivePort, config);
-        _client.Encoding = ResolveEncoding(site.Encoding);
-        _client.LegacyLogger = OnFluentLog;
-        _client.ValidateCertificate += OnValidateCertificate;
+            // FluentFTP's path sanitizer has false positives on real file names: its traversal check rejects any
+            // name containing "..", such as "Video ... Part 2.mp4", and URL decoding would turn "100%25.txt"
+            // into "100%.txt", and the Unicode-spoofing check rejects names with emoji joiners or right-to-left
+            // text. The paths come from the user and the server's own listings, so going "up" is
+            // allowed anyway, and downloaded names are made safe locally (LocalPathHelper.SanitizeFileName).
+            // The checks that stop command injection (control characters, multi-line paths) stay on.
+            SanitizeTraversal = false,
+            SanitizeUrlEncoding = false,
+            SanitizeUnicodeSpoofing = false,
+        };
     }
 
     public SiteProfile Site { get; }
